@@ -3,8 +3,10 @@ package com.aurora.player.ui.navigation
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -207,7 +209,13 @@ fun NowPlayingScreen(controller: MediaController?, onNavigate: (String) -> Unit 
                     }
                 }
             }
-            if (playing) WhisperVinylDisc(isPlaying = playing, modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp))
+            if (currentItem != null) {
+                WhisperVinylDisc(
+                    isPlaying = playing,
+                    onTogglePlayback = { if (playing) controller?.pause() else controller?.play() },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                )
+            }
             Box(Modifier.align(Alignment.TopEnd)) {
                 IconButton(onClick = { menuExpanded = true }, enabled = controller?.currentMediaItem != null) {
                     Icon(Icons.Rounded.MoreVert, contentDescription = "المزيد")
@@ -239,14 +247,14 @@ fun NowPlayingScreen(controller: MediaController?, onNavigate: (String) -> Unit 
         Text(artist.ifBlank { "اختر أغنية من مكتبتك" }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (album.isNotBlank()) Text(album, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(22.dp))
-        Slider(
-            value = if (duration > 0L) position.coerceIn(0L, duration).toFloat() else 0f,
-            onValueChange = { dragging = true; position = it.toLong() },
-            onValueChangeFinished = { controller?.seekTo(position); dragging = false },
-            valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-            enabled = controller != null && duration > 0L
+        WhisperSeekWaveform(
+            duration = duration,
+            position = position,
+            enabled = controller != null && duration > 0L,
+            onSeekStart = { dragging = true },
+            onSeek = { target -> position = target; controller?.seekTo(target) },
+            onSeekFinished = { dragging = false }
         )
-        WhisperSeekWaveform(duration = duration, position = position, onSeek = { controller?.seekTo(it) })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatTime(position), style = MaterialTheme.typography.labelSmall)
             Text(formatTime((duration - position).coerceAtLeast(0L)), style = MaterialTheme.typography.labelSmall)
@@ -379,7 +387,11 @@ fun NowPlayingScreen(controller: MediaController?, onNavigate: (String) -> Unit 
 }
 
 @Composable
-private fun WhisperVinylDisc(isPlaying: Boolean, modifier: Modifier = Modifier) {
+private fun WhisperVinylDisc(
+    isPlaying: Boolean,
+    onTogglePlayback: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val transition = rememberInfiniteTransition(label = "vinylRotation")
     val rotation by transition.animateFloat(
         initialValue = 0f,
@@ -388,7 +400,10 @@ private fun WhisperVinylDisc(isPlaying: Boolean, modifier: Modifier = Modifier) 
         label = "vinylAngle"
     )
     Surface(
-        modifier = modifier.size(112.dp).graphicsLayer { rotationZ = if (isPlaying) rotation else 0f },
+        modifier = modifier
+            .size(112.dp)
+            .graphicsLayer { rotationZ = if (isPlaying) rotation else 0f }
+            .clickable(onClick = onTogglePlayback),
         shape = CircleShape,
         color = Color(0xFF17191D),
         shadowElevation = 9.dp
@@ -396,41 +411,73 @@ private fun WhisperVinylDisc(isPlaying: Boolean, modifier: Modifier = Modifier) 
         Canvas(Modifier.fillMaxSize().padding(7.dp)) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val radius = size.minDimension / 2f
-            for (ring in 1..6) {
+            for (ring in 1..8) {
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.075f),
-                    radius = radius * ring / 7f,
+                    color = Color.White.copy(alpha = if (ring % 2 == 0) 0.10f else 0.055f),
+                    radius = radius * ring / 9f,
                     center = center,
                     style = Stroke(width = 1.dp.toPx())
                 )
             }
-            drawCircle(color = Color(0xFFB49A65), radius = radius * 0.22f, center = center)
+            drawCircle(color = Color(0xFFB49A65), radius = radius * 0.23f, center = center)
             drawCircle(color = Color(0xFF17191D), radius = radius * 0.055f, center = center)
         }
     }
 }
 
 @Composable
-private fun WhisperSeekWaveform(duration: Long, position: Long, onSeek: (Long) -> Unit) {
+private fun WhisperSeekWaveform(
+    duration: Long,
+    position: Long,
+    enabled: Boolean,
+    onSeekStart: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onSeekFinished: () -> Unit
+) {
     val playedColor = MaterialTheme.colorScheme.primary
     val remainingColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
     Canvas(
-        Modifier.fillMaxWidth().height(38.dp).pointerInput(duration, onSeek) {
-            detectTapGestures { tap ->
-                if (duration > 0L && size.width > 0) {
-                    val fraction = (tap.x / size.width).coerceIn(0f, 1f)
-                    onSeek((duration * fraction).toLong())
+        Modifier.fillMaxWidth().height(48.dp)
+            .pointerInput(duration, enabled) {
+                detectTapGestures { tap ->
+                    if (enabled && duration > 0L && size.width > 0) {
+                        onSeek((duration * (tap.x / size.width).coerceIn(0f, 1f)).toLong())
+                    }
                 }
             }
-        }
+            .pointerInput(duration, enabled) {
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        if (enabled && duration > 0L && size.width > 0) {
+                            onSeekStart()
+                            onSeek((duration * (offset.x / size.width).coerceIn(0f, 1f)).toLong())
+                        }
+                    },
+                    onDragEnd = onSeekFinished,
+                    onDragCancel = onSeekFinished,
+                    onDrag = { change, _ ->
+                        if (enabled && duration > 0L && size.width > 0) {
+                            onSeek((duration * (change.position.x / size.width).coerceIn(0f, 1f)).toLong())
+                            change.consume()
+                        }
+                    }
+                )
+            }
     ) {
-        val count = 56
+        val count = 64
         val gap = 2.dp.toPx()
         val barWidth = (size.width - gap * (count - 1)) / count
         val progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+        val centerY = size.height / 2f
+        drawLine(
+            color = remainingColor.copy(alpha = 0.35f),
+            start = Offset(0f, centerY),
+            end = Offset(size.width, centerY),
+            strokeWidth = 1.dp.toPx()
+        )
         for (index in 0 until count) {
             val wave = abs(sin(index * 0.49) * 0.72 + sin(index * 0.19) * 0.28).toFloat()
-            val height = (size.height * (0.18f + wave * 0.78f)).coerceAtLeast(2.dp.toPx())
+            val height = (size.height * (0.16f + wave * 0.70f)).coerceAtLeast(2.dp.toPx())
             val x = index * (barWidth + gap)
             val fraction = (x + barWidth / 2f) / size.width
             drawRoundRect(
@@ -440,6 +487,14 @@ private fun WhisperSeekWaveform(duration: Long, position: Long, onSeek: (Long) -
                 cornerRadius = CornerRadius(barWidth / 2f)
             )
         }
+        val headX = size.width * progress
+        drawLine(
+            color = playedColor,
+            start = Offset(headX, 2.dp.toPx()),
+            end = Offset(headX, size.height - 2.dp.toPx()),
+            strokeWidth = 2.dp.toPx()
+        )
+        drawCircle(color = playedColor, radius = 4.dp.toPx(), center = Offset(headX, centerY))
     }
 }
 
