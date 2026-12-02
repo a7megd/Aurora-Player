@@ -5,8 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -28,6 +27,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.ui.input.pointer.awaitTouchSlopOrCancellation
+import androidx.compose.ui.input.pointer.drag
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -439,29 +441,31 @@ private fun WhisperSeekWaveform(
     Canvas(
         Modifier.fillMaxWidth().height(48.dp)
             .pointerInput(duration, enabled) {
-                detectTapGestures { tap ->
-                    if (enabled && duration > 0L && size.width > 0) {
-                        onSeek((duration * (tap.x / size.width).coerceIn(0f, 1f)).toLong())
-                    }
-                }
-            }
-            .pointerInput(duration, enabled) {
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        if (enabled && duration > 0L && size.width > 0) {
+                if (enabled && duration > 0L) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slop = awaitTouchSlopOrCancellation(down.id) { change, _ ->
                             onSeekStart()
-                            onSeek((duration * (offset.x / size.width).coerceIn(0f, 1f)).toLong())
-                        }
-                    },
-                    onDragEnd = onSeekFinished,
-                    onDragCancel = onSeekFinished,
-                    onDrag = { change, _ ->
-                        if (enabled && duration > 0L && size.width > 0) {
-                            onSeek((duration * (change.position.x / size.width).coerceIn(0f, 1f)).toLong())
+                            if (size.width > 0) {
+                                onSeek((duration * (change.position.x / size.width).coerceIn(0f, 1f)).toLong())
+                            }
                             change.consume()
                         }
+                        if (slop == null) {
+                            if (size.width > 0) {
+                                onSeek((duration * (down.position.x / size.width).coerceIn(0f, 1f)).toLong())
+                            }
+                        } else {
+                            drag(down.id) { change ->
+                                if (size.width > 0) {
+                                    onSeek((duration * (change.position.x / size.width).coerceIn(0f, 1f)).toLong())
+                                }
+                                change.consume()
+                            }
+                            onSeekFinished()
+                        }
                     }
-                )
+                }
             }
     ) {
         val count = 64
