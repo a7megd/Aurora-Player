@@ -41,7 +41,7 @@ class PlaybackService : MediaSessionService() {
                         .setUsage(C.USAGE_MEDIA)
                         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                         .build(),
-                    true // Let Media3 manage audio focus, interruptions and resume rules.
+                    false // Mix with ordinary phone/app sounds instead of abandoning playback on focus changes.
                 )
                 // Pause safely if a Bluetooth or wired output disappears.
                 setHandleAudioBecomingNoisy(true)
