@@ -29,6 +29,18 @@ fun SharedStudyRoomCard() {
     val name = user?.displayName?.takeIf { it.isNotBlank() } ?: user?.email?.substringBefore("@") ?: "طالب"
     val db = remember { FirebaseFirestore.getInstance() }
 
+    var codeInput by remember { mutableStateOf("") }
+    var roomCode by remember { mutableStateOf<String?>(null) }
+    var meetingRoom by remember { mutableStateOf("") }
+    var names by remember { mutableStateOf<List<String>>(emptyList()) }
+    var owner by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf(false) }
+    var onBreak by remember { mutableStateOf(false) }
+    var endsAt by remember { mutableLongStateOf(0L) }
+    var secondsLeft by remember { mutableLongStateOf(0L) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
     fun reportRoomError(error: Exception, fallback: String) {
         val detail = error.localizedMessage ?: fallback
         message = if (detail.contains("PERMISSION_DENIED", ignoreCase = true) ||
@@ -42,17 +54,6 @@ fun SharedStudyRoomCard() {
         db.collection("studyRooms").document(code).update(fields)
             .addOnFailureListener { reportRoomError(it, "تعذر تحديث الغرفة.") }
     }
-    var codeInput by remember { mutableStateOf("") }
-    var roomCode by remember { mutableStateOf<String?>(null) }
-    var meetingRoom by remember { mutableStateOf("") }
-    var names by remember { mutableStateOf<List<String>>(emptyList()) }
-    var owner by remember { mutableStateOf(false) }
-    var running by remember { mutableStateOf(false) }
-    var onBreak by remember { mutableStateOf(false) }
-    var endsAt by remember { mutableLongStateOf(0L) }
-    var secondsLeft by remember { mutableLongStateOf(0L) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
 
     DisposableEffect(roomCode) {
         val code = roomCode
