@@ -100,18 +100,6 @@ jobs:
           '''
           if "WhisperMessagingService" not in content:
               content = content.replace("</application>", service + "\n</application>")
-          playback_service = '''
-              <service
-                  android:name="com.aurora.player.playback.PlaybackService"
-                  android:exported="true"
-                  android:foregroundServiceType="mediaPlayback">
-                  <intent-filter>
-                      <action android:name="androidx.media3.session.MediaSessionService" />
-                  </intent-filter>
-              </service>
-          '''
-          if "com.aurora.player.playback.PlaybackService" not in content:
-              content = content.replace("</application>", playback_service + "\n</application>")
           manifest.write_text(content)
           PY
       - name: Enable Firebase network access
