@@ -107,6 +107,15 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    // Keep the media foreground service alive when the launcher task is swiped away.
+    // Android may still stop the process under severe resource pressure, but normal
+    // task removal must not tear down an actively playing local audio session.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!::player.isInitialized || (!player.isPlaying && !player.playWhenReady)) {
+            stopSelf()
+        }
+    }
+
     override fun onDestroy() {
         mediaSession?.release()
         player.release()
