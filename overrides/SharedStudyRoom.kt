@@ -18,10 +18,30 @@ import kotlinx.coroutines.delay
 @Composable
 fun SharedStudyRoomCard() {
     val context = LocalContext.current
-    val user = FirebaseAuth.getInstance().currentUser
+    val auth = remember { FirebaseAuth.getInstance() }
+    var user by remember { mutableStateOf(auth.currentUser) }
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { user = it.currentUser }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
     val uid = user?.uid.orEmpty()
     val name = user?.displayName?.takeIf { it.isNotBlank() } ?: user?.email?.substringBefore("@") ?: "طالب"
     val db = remember { FirebaseFirestore.getInstance() }
+
+    fun reportRoomError(error: Exception, fallback: String) {
+        val detail = error.localizedMessage ?: fallback
+        message = if (detail.contains("PERMISSION_DENIED", ignoreCase = true) ||
+            detail.contains("permission", ignoreCase = true)) {
+            "رفضت صلاحيات Firebase العملية. انشر ملف firestore.rules الموجود في المشروع ثم حاول مجددًا."
+        } else detail
+    }
+
+    fun updateRoom(fields: Map<String, Any>) {
+        val code = roomCode ?: return
+        db.collection("studyRooms").document(code).update(fields)
+            .addOnFailureListener { reportRoomError(it, "تعذر تحديث الغرفة.") }
+    }
     var codeInput by remember { mutableStateOf("") }
     var roomCode by remember { mutableStateOf<String?>(null) }
     var meetingRoom by remember { mutableStateOf("") }
@@ -39,7 +59,7 @@ fun SharedStudyRoomCard() {
         val registration = if (code != null) {
             db.collection("studyRooms").document(code).addSnapshotListener { snap, error ->
                 if (error != null) {
-                    message = error.localizedMessage ?: "تعذر تحديث الغرفة"
+                    reportRoomError(error, "تعذر تحديث الغرفة.")
                 } else if (snap == null || !snap.exists()) {
                     roomCode = null
                     names = emptyList()
@@ -113,7 +133,7 @@ fun SharedStudyRoomCard() {
                             message = "تم إنشاء الغرفة. شارك الرمز مع أصدقائك."
                             busy = false
                         }.addOnFailureListener {
-                            message = it.localizedMessage ?: "تعذر إنشاء الغرفة"
+                            reportRoomError(it, "تعذر إنشاء الغرفة.")
                             busy = false
                         }
                     }) { Text("إنشاء غرفة") }
@@ -141,7 +161,7 @@ fun SharedStudyRoomCard() {
                             message = "انضممت إلى الغرفة."
                             busy = false
                         }.addOnFailureListener {
-                            message = it.localizedMessage ?: "تعذر الانضمام"
+                            reportRoomError(it, "تعذر الانضمام إلى الغرفة.")
                             busy = false
                         }
                     }) { Text("انضمام") }
@@ -169,31 +189,32 @@ fun SharedStudyRoomCard() {
                 if (owner) {
                     Button(onClick = {
                         val end = System.currentTimeMillis() + 25L * 60_000L
-                        db.collection("studyRooms").document(roomCode!!).update(
-                            mapOf("running" to true, "onBreak" to false, "endsAt" to end, "updatedAt" to System.currentTimeMillis())
-                        )
-                    }, enabled = !running) { Text("بدء جلسة تركيز 25 دقيقة") }
+                        updateRoom(mapOf("running" to true, "onBreak" to false, "endsAt" to end, "updatedAt" to System.currentTimeMillis()))
+                    }, enabled = !running && !busy) { Text("بدء جلسة تركيز 25 دقيقة") }
                     OutlinedButton(onClick = {
-                        db.collection("studyRooms").document(roomCode!!).update(
-                            mapOf("running" to false, "onBreak" to false, "endsAt" to 0L, "updatedAt" to System.currentTimeMillis())
-                        )
-                    }, enabled = running) { Text("إيقاف الجلسة") }
+                        updateRoom(mapOf("running" to false, "onBreak" to false, "endsAt" to 0L, "updatedAt" to System.currentTimeMillis()))
+                    }, enabled = running && !busy) { Text("إيقاف الجلسة") }
                 }
-                OutlinedButton(onClick = {
+                OutlinedButton(enabled = !busy, onClick = {
+                    busy = true
                     val ref = db.collection("studyRooms").document(roomCode!!)
-                    if (owner) {
-                        ref.delete()
-                    } else {
-                        ref.update(
-                            mapOf(
-                                "memberIds" to FieldValue.arrayRemove(uid),
-                                "members." + uid to FieldValue.delete(),
-                                "updatedAt" to System.currentTimeMillis()
-                            )
+                    val operation = if (owner) ref.delete() else ref.update(
+                        mapOf(
+                            "memberIds" to FieldValue.arrayRemove(uid),
+                            "members." + uid to FieldValue.delete(),
+                            "updatedAt" to System.currentTimeMillis()
                         )
+                    )
+                    operation.addOnSuccessListener {
+                        roomCode = null
+                        names = emptyList()
+                        message = if (owner) "تم إغلاق الغرفة." else "غادرت الغرفة."
+                        busy = false
+                    }.addOnFailureListener {
+                        reportRoomError(it, "تعذر مغادرة الغرفة.")
+                        busy = false
                     }
-                    roomCode = null
-                }, modifier = Modifier.fillMaxWidth()) { Text(if (owner) "إغلاق الغرفة" else "مغادرة الغرفة") }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "جارٍ التنفيذ…" else if (owner) "إغلاق الغرفة" else "مغادرة الغرفة") }
             }
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         }
