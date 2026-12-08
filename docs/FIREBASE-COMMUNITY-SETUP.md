@@ -8,6 +8,31 @@ The Android app uses Firebase Authentication (email/password) and Cloud Firestor
 3. Open Firestore > Rules, replace the rules with the contents of `overrides/firestore.rules`, then Publish.
 4. Keep the Firebase project on Spark while testing. Watch Authentication and Firestore usage quotas before inviting a large audience.
 
+## Study rooms and room permissions
+
+The Android study-room feature stores room documents in `studyRooms`. The rules in
+`overrides/firestore.rules` must be published to the same Firebase project used by
+the installed app before create/join/live updates can work.
+
+From the repository root, after installing the Firebase CLI and signing in:
+
+```bash
+firebase login
+firebase deploy --only firestore:rules --project YOUR_FIREBASE_PROJECT_ID
+```
+
+Replace `YOUR_FIREBASE_PROJECT_ID` with the project ID shown in Firebase Console
+(Project settings > General). The repository's `firebase.json` points Firestore
+deployment at `overrides/firestore.rules`.
+
+If a room action fails with `PERMISSION_DENIED`, check that the signed-in account is
+authenticated in the same Firebase project and that the latest rules were published.
+The app cannot publish Firestore rules from a normal Android installation.
+
+Study-room voice/video currently opens a unique Jitsi meeting in the browser or Jitsi
+app; it is not an embedded in-app WebRTC call. Camera and microphone permissions are
+granted by the user in that meeting app/site.
+
 ## Account flow
 - New users register with display name, email and password.
 - The app sends an email verification link. Access to the player and community is granted only after verification.
