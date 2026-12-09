@@ -70,10 +70,12 @@ jobs:
           unzip -o /tmp/lame.aar 'jni/*' -d /tmp/lame-aar
           test -d /tmp/lame-aar/jni
           cp -R /tmp/lame-aar/jni/. AuroraPlayer/app/src/main/jniLibs/
-      - name: Enable audio, recording and notification permissions
+      - name: Configure Android audio foreground service and permissions
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import xml.etree.ElementTree as ET
+
           manifest = Path("AuroraPlayer/app/src/main/AndroidManifest.xml")
           content = manifest.read_text()
           permissions = [
@@ -88,8 +90,9 @@ jobs:
               line = f'    <uses-permission android:name="{permission}" />'
               if line not in content:
                   pos = content.find(">", content.find("<manifest")) + 1
-                  content = content[:pos] + "\n" + line + content[pos:]
-          service = '''
+                  content = content[:pos] + "\\n" + line + content[pos:]
+
+          messaging_service = '''
               <service
                   android:name="com.aurora.player.community.WhisperMessagingService"
                   android:exported="false">
@@ -99,8 +102,54 @@ jobs:
               </service>
           '''
           if "WhisperMessagingService" not in content:
-              content = content.replace("</application>", service + "\n</application>")
+              content = content.replace("</application>", messaging_service + "\\n</application>")
           manifest.write_text(content)
+
+          # Media3 requires a correctly declared mediaPlayback foreground service.
+          # Update an existing declaration instead of adding a duplicate.
+          android_ns = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android_ns)
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          application = root.find("application")
+          if application is None:
+              raise SystemExit("AndroidManifest.xml has no <application> element")
+
+          name_attr = f"{{{android_ns}}}name"
+          exported_attr = f"{{{android_ns}}}exported"
+          type_attr = f"{{{android_ns}}}foregroundServiceType"
+          stop_attr = f"{{{android_ns}}}stopWithTask"
+          service_names = {
+              "com.aurora.player.playback.PlaybackService",
+              ".playback.PlaybackService",
+          }
+          matches = [
+              node for node in application.findall("service")
+              if node.get(name_attr) in service_names
+          ]
+          if matches:
+              playback_service = matches[0]
+              for duplicate in matches[1:]:
+                  application.remove(duplicate)
+          else:
+              playback_service = ET.SubElement(application, "service")
+              playback_service.set(name_attr, "com.aurora.player.playback.PlaybackService")
+
+          playback_service.set(exported_attr, "true")
+          playback_service.set(type_attr, "mediaPlayback")
+          playback_service.set(stop_attr, "false")
+
+          media_action = "androidx.media3.session.MediaSessionService"
+          has_media_action = any(
+              action.get(name_attr) == media_action
+              for intent_filter in playback_service.findall("intent-filter")
+              for action in intent_filter.findall("action")
+          )
+          if not has_media_action:
+              intent_filter = ET.SubElement(playback_service, "intent-filter")
+              ET.SubElement(intent_filter, "action").set(name_attr, media_action)
+
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
           PY
       - name: Enable Firebase network access
         run: |
