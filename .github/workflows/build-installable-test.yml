@@ -1,3 +1,4 @@
+# User-requested rebuild after Media3 foreground-service manifest fix
 name: Whisper Player installable test APK
 
 on:
