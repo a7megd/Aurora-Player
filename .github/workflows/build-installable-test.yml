@@ -91,7 +91,7 @@ jobs:
               line = f'    <uses-permission android:name="{permission}" />'
               if line not in content:
                   pos = content.find(">", content.find("<manifest")) + 1
-                  content = content[:pos] + "\\n" + line + content[pos:]
+                  content = content[:pos] + "\n" + line + content[pos:]
 
           messaging_service = '''
               <service
@@ -103,7 +103,7 @@ jobs:
               </service>
           '''
           if "WhisperMessagingService" not in content:
-              content = content.replace("</application>", messaging_service + "\\n</application>")
+              content = content.replace("</application>", messaging_service + "\n</application>")
           manifest.write_text(content)
 
           # Media3 requires a correctly declared mediaPlayback foreground service.
