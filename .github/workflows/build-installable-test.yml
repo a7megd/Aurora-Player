@@ -179,10 +179,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run Android unit tests
+        run: gradle -p AuroraPlayer testDebugUnitTest
+      - name: Run Android lint
+        run: gradle -p AuroraPlayer lintDebug
       - name: Build installable test APK
         env:
           CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
         run: gradle -p AuroraPlayer -PcloudinaryUploadPreset="$CLOUDINARY_UPLOAD_PRESET" assembleDebug
+      - name: Verify APK package, signature, and media service manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find AuroraPlayer/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.aurora.player.test'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > /tmp/whisper-manifest.txt
+          grep -F 'com.aurora.player.playback.PlaybackService' /tmp/whisper-manifest.txt
+          grep -F 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK' /tmp/whisper-manifest.txt
+          grep -F 'android.permission.FOREGROUND_SERVICE' /tmp/whisper-manifest.txt
+          grep -F 'android.permission.POST_NOTIFICATIONS' /tmp/whisper-manifest.txt
+          sha256sum "$APK"
       - uses: actions/upload-artifact@v4
         with:
           name: Whisper-Player-Bluetooth-Test-APK
