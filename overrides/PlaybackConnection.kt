@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -21,7 +22,7 @@ import java.util.concurrent.Executor
  */
 class PlaybackConnection(context: Context) {
     private val appContext = context.applicationContext
-    private val mainExecutor: Executor = appContext.mainExecutor
+    private val mainExecutor: Executor = ContextCompat.getMainExecutor(appContext)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
 
