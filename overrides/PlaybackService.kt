@@ -6,6 +6,7 @@ import com.aurora.player.MainActivity
 import android.content.ContentUris
 import android.net.Uri
 import android.util.Log
+import android.os.Process
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -32,7 +33,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        Log.i("WhisperPlayback", "PlaybackService onCreate")
+        Log.i("WhisperPlayback", "PlaybackService onCreate pid=${Process.myPid()} package=$packageName")
         player = ExoPlayer.Builder(this)
             // Keep the CPU awake while local audio is actively playing in the background.
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -133,16 +134,30 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        // Match Media3's foreground-state contract: only keep a dismissed task's service
-        // when playback is actually ongoing in the foreground, not merely playWhenReady.
-        val ongoing = ::player.isInitialized && isPlaybackOngoing() && player.isPlaying
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.i(
             "WhisperPlayback",
-            "onTaskRemoved ongoing=$ongoing isPlaying=${::player.isInitialized && player.isPlaying} " +
+            "onStartCommand startId=$startId action=${intent?.action} " +
+                "state=${if (::player.isInitialized) player.playbackState else -1} " +
                 "playWhenReady=${::player.isInitialized && player.playWhenReady}"
         )
-        if (!ongoing) stopSelf()
+        // MediaSessionService owns foreground promotion and stop policy. Do not
+        // duplicate that policy here: a buffering player can temporarily report
+        // isPlaying=false while playback is still requested and recoverable.
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        Log.i(
+            "WhisperPlayback",
+            "onTaskRemoved state=${if (::player.isInitialized) player.playbackState else -1} " +
+                "isPlaying=${::player.isInitialized && player.isPlaying} " +
+                "playWhenReady=${::player.isInitialized && player.playWhenReady} " +
+                "mediaId=${if (::player.isInitialized) player.currentMediaItem?.mediaId else null}"
+        )
+        // Delegate task-removal policy to Media3. Never stop a service based on a
+        // transient isPlaying=false observation (e.g. buffering/audio focus changes).
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
