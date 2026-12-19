@@ -32,6 +32,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        Log.i("WhisperPlayback", "PlaybackService onCreate")
         player = ExoPlayer.Builder(this)
             // Keep the CPU awake while local audio is actively playing in the background.
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -41,13 +42,38 @@ class PlaybackService : MediaSessionService() {
                         .setUsage(C.USAGE_MEDIA)
                         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                         .build(),
-                    false // Mix with ordinary phone/app sounds instead of abandoning playback on focus changes.
+                    true // Let Android manage audio focus correctly for calls, navigation, and other audio apps.
                 )
                 // Pause safely if a Bluetooth or wired output disappears.
                 setHandleAudioBecomingNoisy(true)
                 repeatMode = Player.REPEAT_MODE_OFF
                 addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        Log.i(
+                            "WhisperPlayback",
+                            "state=$playbackState isPlaying=$isPlaying playWhenReady=$playWhenReady " +
+                                "mediaId=${currentMediaItem?.mediaId} position=$currentPosition"
+                        )
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        Log.i(
+                            "WhisperPlayback",
+                            "isPlaying=$isPlaying playWhenReady=$playWhenReady " +
+                                "state=$playbackState mediaId=${currentMediaItem?.mediaId}"
+                        )
+                    }
+
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        Log.i(
+                            "WhisperPlayback",
+                            "playWhenReady=$playWhenReady reason=$reason state=$playbackState " +
+                                "mediaId=${currentMediaItem?.mediaId}"
+                        )
+                    }
+
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        Log.i("WhisperPlayback", "media transition id=${mediaItem?.mediaId} reason=$reason")
                         val id = mediaItem?.mediaId?.toLongOrNull() ?: return
                         serviceScope.launch {
                             (application as MusicApp).container.database.historyDao()
@@ -107,16 +133,25 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
-    // Keep the media foreground service alive when the launcher task is swiped away.
-    // Android may still stop the process under severe resource pressure, but normal
-    // task removal must not tear down an actively playing local audio session.
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!::player.isInitialized || (!player.isPlaying && !player.playWhenReady)) {
-            stopSelf()
-        }
+        // Match Media3's foreground-state contract: only keep a dismissed task's service
+        // when playback is actually ongoing in the foreground, not merely playWhenReady.
+        val ongoing = ::player.isInitialized && isPlaybackOngoing() && player.isPlaying
+        Log.i(
+            "WhisperPlayback",
+            "onTaskRemoved ongoing=$ongoing isPlaying=${::player.isInitialized && player.isPlaying} " +
+                "playWhenReady=${::player.isInitialized && player.playWhenReady}"
+        )
+        if (!ongoing) stopSelf()
     }
 
     override fun onDestroy() {
+        Log.w(
+            "WhisperPlayback",
+            "PlaybackService onDestroy state=${if (::player.isInitialized) player.playbackState else -1} " +
+                "isPlaying=${::player.isInitialized && player.isPlaying} " +
+                "mediaId=${if (::player.isInitialized) player.currentMediaItem?.mediaId else null}"
+        )
         mediaSession?.release()
         player.release()
         mediaSession = null
